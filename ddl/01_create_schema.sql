@@ -302,9 +302,10 @@ BEGIN
         RETURN NEW; -- Отсутствующий ряд отклонит внешний ключ.
     END IF;
 
-    IF NEW.window_started_at < test_shut_in_at
+    IF test_observation_ended_at IS NULL
+       OR NEW.window_started_at < test_shut_in_at
        OR NEW.window_ended_at > test_observation_ended_at THEN
-        RAISE EXCEPTION 'Окно интерпретации вне периода восстановления давления'
+        RAISE EXCEPTION 'Окно интерпретации должно входить в завершённый период восстановления давления'
             USING ERRCODE = 'check_violation';
     END IF;
 
@@ -360,7 +361,8 @@ BEGIN
         FROM well_measurements.pressure_record AS record
         JOIN well_measurements.interpretation AS interpretation USING (record_id)
         WHERE record.test_id = NEW.test_id
-          AND (interpretation.window_started_at < NEW.shut_in_at
+          AND (NEW.observation_ended_at IS NULL
+               OR interpretation.window_started_at < NEW.shut_in_at
                OR interpretation.window_ended_at > NEW.observation_ended_at)
     ) THEN
         RAISE EXCEPTION 'Изменение исследования оставляет окно интерпретации вне периода восстановления'

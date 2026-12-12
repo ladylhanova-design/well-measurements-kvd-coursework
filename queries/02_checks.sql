@@ -41,10 +41,27 @@ BEGIN
     INSERT INTO well_measurements.pressure_reading (record_id, measured_at, pressure_mpa, quality_status)
     VALUES (temporary_record, first_time, 12, 'accepted'),
            (temporary_record, first_time + interval '10 seconds', 13, 'accepted');
+
+    BEGIN
+        UPDATE well_measurements.well_test SET observation_ended_at = NULL WHERE test_id = temporary_test;
+        INSERT INTO well_measurements.interpretation
+            (record_id, version_no, window_started_at, window_ended_at, interpreted_at, method_name, reservoir_pressure_mpa)
+        VALUES (temporary_record, 1, first_time, first_time + interval '30 seconds',
+                first_time + interval '1 hour', 'учебный результат', 15);
+        RAISE EXCEPTION 'Интерпретация открытого исследования должна быть запрещена';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+
     INSERT INTO well_measurements.interpretation
         (record_id, version_no, window_started_at, window_ended_at, interpreted_at, method_name, reservoir_pressure_mpa)
     VALUES (temporary_record, 1, first_time, first_time + interval '30 seconds',
             first_time + interval '1 hour', 'учебный результат', 15);
+
+    BEGIN
+        UPDATE well_measurements.well_test SET observation_ended_at = NULL WHERE test_id = temporary_test;
+        RAISE EXCEPTION 'Снятие окончания наблюдения с готовой интерпретацией должно быть запрещено';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
 
     BEGIN
         DELETE FROM well_measurements.pressure_record WHERE record_id = temporary_record;
