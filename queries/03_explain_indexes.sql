@@ -5,12 +5,12 @@ SET LOCAL jit = off;
 SET LOCAL max_parallel_workers_per_gather = 0;
 
 CREATE TEMP TABLE bench_reading ON COMMIT DROP AS
-SELECT record_id, measured_at, pressure_mpa, quality_status
+SELECT series_id, measured_at, pressure_mpa, quality_status
 FROM well_measurements.pressure_reading
-ORDER BY measured_at, record_id;
+ORDER BY measured_at, series_id;
 
 -- Исходная схема уже имеет уникальный составной ключ ряда. Сохраняем его в базе сравнения.
-CREATE UNIQUE INDEX bench_id_time_base_idx ON bench_reading (record_id, measured_at);
+CREATE UNIQUE INDEX bench_id_time_base_idx ON bench_reading (series_id, measured_at);
 ANALYZE bench_reading;
 
 SELECT count(*) AS readings, pg_relation_size('bench_reading') AS table_bytes,
@@ -39,19 +39,19 @@ DROP INDEX bench_measured_btree_idx;
 
 SELECT 'partial_before' AS phase;
 EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
-SELECT record_id, measured_at, pressure_mpa
+SELECT series_id, measured_at, pressure_mpa
 FROM bench_reading
 WHERE quality_status <> 'accepted'
-ORDER BY record_id, measured_at;
+ORDER BY series_id, measured_at;
 
-CREATE INDEX bench_problem_partial_idx ON bench_reading (record_id, measured_at)
+CREATE INDEX bench_problem_partial_idx ON bench_reading (series_id, measured_at)
     WHERE quality_status <> 'accepted';
 SELECT 'partial_after' AS phase, pg_relation_size('bench_problem_partial_idx') AS index_bytes;
 EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
-SELECT record_id, measured_at, pressure_mpa
+SELECT series_id, measured_at, pressure_mpa
 FROM bench_reading
 WHERE quality_status <> 'accepted'
-ORDER BY record_id, measured_at;
+ORDER BY series_id, measured_at;
 DROP INDEX bench_problem_partial_idx;
 
 SELECT 'brin_before' AS phase;

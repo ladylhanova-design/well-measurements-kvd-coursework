@@ -30,17 +30,16 @@ jobs:
       PGDATABASE: well_coursework
     steps:
       - uses: actions/checkout@v6
-      - name: Apply schema, generate data and verify the mart
+      - name: Apply schema, generate data and verify integrity
         run: psql -X -v ON_ERROR_STOP=1 -f run.psql
-      - name: Run business queries, index experiments and chart export
+      - name: Run business queries and chart export
         run: |
           psql -X -v ON_ERROR_STOP=1 -f queries/01_business_questions.sql -o /dev/null
-          psql -X -v ON_ERROR_STOP=1 -f queries/03_explain_indexes.sql -o /dev/null
-          psql -X -v ON_ERROR_STOP=1 -f ddl/04_index_candidates.sql
           psql -X -v ON_ERROR_STOP=1 --csv -f queries/04_plot_data.sql -o /dev/null
-      - name: Verify the demo can be refreshed twice
+      - name: Compare index plans
+        run: psql -X -v ON_ERROR_STOP=1 -f queries/03_explain_indexes.sql -o /dev/null
+      - name: Verify that the demo can be loaded again
+        run: psql -X -v ON_ERROR_STOP=1 -f data/02_seed_demo.sql
+      - name: Load the mini mart and verify SCD-2
         run: |
-          psql -X -v ON_ERROR_STOP=1 -f data/02_seed_demo.sql
-          psql -X -v ON_ERROR_STOP=1 -f mart/02_dimensions.sql
-          psql -X -v ON_ERROR_STOP=1 -f mart/03_refresh_fact.sql
-          psql -X -v ON_ERROR_STOP=1 -f mart/04_validate_and_report.sql
+          psql -X -v ON_ERROR_STOP=1 -f mart/01_star.sql -f mart/02_dimensions.sql -f mart/03_refresh_fact.sql -f mart/04_validate_and_report.sql

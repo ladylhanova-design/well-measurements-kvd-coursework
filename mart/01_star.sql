@@ -1,5 +1,7 @@
 BEGIN;
+
 CREATE SCHEMA measurement_mart;
+CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA measurement_mart;
 
 CREATE TABLE measurement_mart.dim_date (
     event_date DATE PRIMARY KEY,
@@ -31,13 +33,13 @@ CREATE TABLE measurement_mart.dim_gauge (
 );
 
 CREATE TABLE measurement_mart.fact_record (
-    source_record_id UUID PRIMARY KEY,
+    source_series_id UUID PRIMARY KEY,
     well_key UUID NOT NULL REFERENCES measurement_mart.dim_well (well_key) ON DELETE RESTRICT,
     event_date DATE NOT NULL REFERENCES measurement_mart.dim_date (event_date) ON DELETE RESTRICT,
     gauge_id UUID NOT NULL REFERENCES measurement_mart.dim_gauge (gauge_id) ON DELETE RESTRICT,
     shut_in_at TIMESTAMPTZ NOT NULL,
     test_code TEXT NOT NULL,
-    record_code TEXT NOT NULL,
+    series_code TEXT NOT NULL,
     point_count INTEGER NOT NULL,
     accepted_count INTEGER NOT NULL,
     suspect_count INTEGER NOT NULL,

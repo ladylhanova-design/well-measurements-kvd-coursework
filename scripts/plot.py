@@ -69,6 +69,7 @@ def plot_rates(rows, output):
     if {row["test_code"] for row in rates} != {"TEST-017", "TEST-018"}:
         raise ValueError("Не хватает интервалов дебита для сопоставления двух исследований.")
 
+    max_rate = max(float(row["liquid_rate_m3_day"]) for row in rates)
     fig, panels = plt.subplots(2, 1, figsize=(9.4, 5.3), sharex=True, sharey=True, layout="constrained")
     fig.suptitle("История дебита перед остановкой", x=0.02, ha="left",
                  fontsize=16, fontweight="bold", color=INK)
@@ -82,7 +83,7 @@ def plot_rates(rows, output):
         for previous, following in zip(intervals, intervals[1:]):
             if following[0] > previous[1]:
                 axis.axvspan(previous[1], following[0], color="#F1C7AB", alpha=0.7)
-                axis.text((previous[1]+following[0])/2, 56, "Нет данных", ha="center",
+                axis.text((previous[1]+following[0])/2, max_rate * 1.07, "Нет данных", ha="center",
                           fontsize=9, color=FLAG)
             else:
                 axis.vlines(previous[1], previous[2], following[2], color=PRESSURE, linewidth=1.2)
@@ -90,7 +91,7 @@ def plot_rates(rows, output):
         axis.set_title(test_code, loc="left")
         style(axis)
         axis.set_xlim(-6.1, 0.22)
-        axis.set_ylim(0, 62)
+        axis.set_ylim(0, max_rate * 1.2)
         axis.set_ylabel("Дебит жидкости, м³/сут")
     panels[-1].set_xlabel("Часы относительно остановки (0)")
     fig.supxlabel("Синтетические данные · разрыв на линии обозначает неизвестный дебит",

@@ -3,9 +3,9 @@ WITH points AS (
     SELECT t.test_code, extract(epoch FROM p.measured_at - t.shut_in_at) AS from_s,
            p.pressure_mpa, p.quality_status
     FROM well_measurements.well_test AS t
-    JOIN well_measurements.pressure_record AS r USING (test_id)
-    JOIN well_measurements.pressure_reading AS p USING (record_id)
-    WHERE t.test_code = 'TEST-017' AND r.record_code = 'MAIN-01'
+    JOIN well_measurements.pressure_series AS r USING (test_id)
+    JOIN well_measurements.pressure_reading AS p USING (series_id)
+    WHERE t.test_code = 'TEST-017' AND r.series_code = 'MAIN-01'
 ), rates AS (
     SELECT t.test_code, extract(epoch FROM r.interval_started_at - t.shut_in_at) AS from_s,
            extract(epoch FROM r.interval_ended_at - t.shut_in_at) AS to_s, r.liquid_rate_m3_day

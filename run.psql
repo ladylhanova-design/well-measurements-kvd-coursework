@@ -1,10 +1,10 @@
 \set ON_ERROR_STOP on
 \ir ddl/01_create_schema.sql
 \ir data/02_seed_demo.sql
-\ir ddl/03_recovery_function.sql
-\ir normalization/01_normal_forms.sql
+\ir ddl/03_problem_percent_function.sql
+\ir queries/05_check_problem_percent_function.sql
+\ir normalization/00_denormalized_kvd_simple.sql
+\ir normalization/01_first_normal_form_simple.sql
+\ir normalization/02_second_normal_form_simple.sql
+\ir normalization/03_third_normal_form_simple.sql
 \ir queries/02_checks.sql
-\ir mart/01_star.sql
-\ir mart/02_dimensions.sql
-\ir mart/03_refresh_fact.sql
-\ir mart/04_validate_and_report.sql

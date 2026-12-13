@@ -1,4 +1,4 @@
--- Синтетическая история КВД. Коды DEMO и TEST зарезервированы для этого набора.
+-- Учебные данные КВД. Месторождения, приборы и значения синтетические.
 BEGIN;
 SET LOCAL TIME ZONE 'UTC';
 
@@ -8,8 +8,10 @@ SELECT n AS well_no, 'W-' || lpad(n::text, 3, '0') AS well_code,
 FROM generate_series(1, 24) AS n;
 
 INSERT INTO well_measurements.field (field_code, field_name)
-SELECT 'DEMO-' || lpad(n::text, 2, '0'), 'Учебное месторождение ' || n
-FROM generate_series(1, 4) AS n
+VALUES ('DEMO-01', 'Кедровое'),
+       ('DEMO-02', 'Приозёрное'),
+       ('DEMO-03', 'Верхнереченское'),
+       ('DEMO-04', 'Южно-Сосновое')
 ON CONFLICT (field_code) DO NOTHING;
 
 INSERT INTO well_measurements.well (field_id, well_code)
@@ -35,7 +37,8 @@ WITH scheduled AS (
 )
 SELECT *, 'TEST-' || lpad(test_no::text, 3, '0') AS test_code,
        TIMESTAMPTZ '2025-03-12 08:00:00+00' + (test_no - 17) * INTERVAL '2 days' AS shut_in_at,
-       32 + mod(test_no * 7, 37) AS rate_before,
+       -- У каждой скважины свой характерный дебит, у каждого визита небольшое отклонение.
+       24 + mod(well_no * 13, 61) + mod(visit_no * 17 + well_no, 21) / 10.0 - 1 AS rate_before,
        15 + mod(well_no, 10) * 0.45 - (visit_no - 1) * 0.05 AS reference_pressure
 FROM scheduled;
 
@@ -52,36 +55,38 @@ FROM demo_test AS d
 JOIN well_measurements.well_test AS t USING (well_id, test_code, shut_in_at);
 
 INSERT INTO well_measurements.rate_interval
-    (test_id, interval_started_at, interval_ended_at, liquid_rate_m3_day, source_ref)
-SELECT t.test_id, i.start_at, i.end_at, i.rate, 'demo:daily-report/' || t.test_code
+    (test_id, interval_started_at, interval_ended_at, liquid_rate_m3_day)
+SELECT t.test_id, i.start_at, i.end_at, i.rate
 FROM demo_test_source AS t
 CROSS JOIN LATERAL (
     VALUES
-      (t.shut_in_at - INTERVAL '6 hours', t.shut_in_at - INTERVAL '2 hours', t.rate_before + 4),
+      (t.shut_in_at - INTERVAL '6 hours', t.shut_in_at - INTERVAL '2 hours',
+       t.rate_before + (mod(t.test_no * 11, 25) - 12) / 5.0),
       (t.shut_in_at - INTERVAL '2 hours' + CASE WHEN t.test_no % 9 = 0 THEN INTERVAL '10 min' ELSE INTERVAL '0 min' END,
        t.shut_in_at, t.rate_before)
 ) AS i(start_at, end_at, rate)
 ON CONFLICT (test_id, interval_started_at) DO NOTHING;
 
 CREATE TEMP TABLE demo_record ON COMMIT DROP AS
-SELECT t.*, r.record_code, r.depth_m, r.bias_mpa, g.gauge_id
+SELECT t.*, r.series_code, r.depth_m, r.bias_mpa, g.gauge_id
 FROM demo_test_source AS t
 CROSS JOIN LATERAL (
     VALUES ('MAIN-01', mod(t.test_no - 1, 12) + 1, 1850 + t.well_no * 11, 0.00),
            ('BACKUP-01', mod(t.test_no + 4, 12) + 1, 1850 + t.well_no * 11 + 3, 0.025)
-) AS r(record_code, gauge_no, depth_m, bias_mpa)
+) AS r(series_code, gauge_no, depth_m, bias_mpa)
 JOIN well_measurements.gauge AS g ON g.manufacturer = 'Учебприбор' AND g.model = 'Q-100'
     AND g.serial_number = 'DEMO-G-' || lpad(r.gauge_no::text, 2, '0')
-WHERE r.record_code = 'MAIN-01' OR t.test_no % 4 = 0 OR t.test_no = 17;
+WHERE r.series_code = 'MAIN-01' OR t.test_no % 4 = 0 OR t.test_no = 17;
 
-INSERT INTO well_measurements.pressure_record
-    (test_id, gauge_id, record_code, gauge_depth_m, source_ref)
-SELECT test_id, gauge_id, record_code, depth_m, 'demo:pressure/' || test_code || '/' || record_code
+INSERT INTO well_measurements.pressure_series
+    (test_id, gauge_id, series_code, gauge_depth_m)
+SELECT test_id, gauge_id, series_code, depth_m
 FROM demo_record
-ON CONFLICT (test_id, record_code) DO NOTHING;
+ON CONFLICT (test_id, series_code) DO NOTHING;
 
--- Загрузка по времени создаёт корреляцию физического порядка, полезную для опыта BRIN.
--- Кривая учебная. Это плавное восстановление с погрешностью и признаками контроля качества.
+-- В начале восстановления давление меняется быстрее, поэтому точки записываем чаще.
+-- Больший дебит даёт большее начальное снижение давления. Скорость восстановления
+-- различается между скважинами. Небольшой разброс и редкие сбои имитируют запись прибора.
 WITH sample_grid AS (
      SELECT s FROM (VALUES (-600),(-60)) AS before_stop(s)
      UNION ALL SELECT generate_series(0,120,2)
@@ -89,50 +94,55 @@ WITH sample_grid AS (
      UNION ALL SELECT generate_series(930,3600,30)
      UNION ALL SELECT generate_series(3720,14400,120)
 ), samples AS (
-    SELECT r.record_id, d.shut_in_at + s.s * INTERVAL '1 second' AS measured_at,
+    SELECT r.series_id, d.shut_in_at + s.s * INTERVAL '1 second' AS measured_at,
            d.reference_pressure + d.bias_mpa
-           - (1.25 + d.rate_before * 0.045)
-             / power(1.0 + greatest(s.s,0) / (48.0 + mod(d.well_no, 6) * 12), 0.40)
-           + (mod(d.test_no * 19 + s.s + 600, 17) - 8) * 0.001
+           - (1.20 + d.rate_before * 0.060)
+             / power(1.0 + greatest(s.s, 0) / (40.0 + mod(d.well_no, 9) * 14), 0.43)
+           + CASE WHEN s.s < 0 THEN -s.s * 0.00004 ELSE 0 END
+           + (mod(d.test_no * 19 + s.s + 600, 17) - 8) * 0.0006
            + CASE
-               WHEN s.s = 20 AND d.test_no % 17 = 0 AND d.record_code = 'MAIN-01' THEN 0.85
+               WHEN s.s = 20 AND d.test_no % 17 = 0 AND d.series_code = 'MAIN-01' THEN 0.85
                WHEN s.s = 76 AND d.test_no % 6 = 0 THEN -0.75
                ELSE 0
              END AS pressure_mpa,
            CASE
-               WHEN s.s = 20 AND d.test_no % 17 = 0 AND d.record_code = 'MAIN-01' THEN 'suspect'
+               WHEN s.s = 20 AND d.test_no % 17 = 0 AND d.series_code = 'MAIN-01' THEN 'suspect'
                WHEN s.s = 76 AND d.test_no % 6 = 0 THEN 'rejected'
                ELSE 'accepted'
            END AS quality_status
     FROM demo_record AS d
-    JOIN well_measurements.pressure_record AS r USING (test_id, record_code)
+    JOIN well_measurements.pressure_series AS r USING (test_id, series_code)
     CROSS JOIN sample_grid AS s
-    WHERE NOT (d.record_code = 'BACKUP-01' AND d.test_no % 5 = 0 AND s.s BETWEEN 300 AND 420)
+    WHERE NOT (d.series_code = 'BACKUP-01' AND d.test_no % 5 = 0 AND s.s BETWEEN 300 AND 420)
 )
-INSERT INTO well_measurements.pressure_reading (record_id, measured_at, pressure_mpa, quality_status)
-SELECT record_id, measured_at, round(pressure_mpa, 4), quality_status
+INSERT INTO well_measurements.pressure_reading (series_id, measured_at, pressure_mpa, quality_status)
+SELECT series_id, measured_at, round(pressure_mpa, 4), quality_status
 FROM samples
-ORDER BY measured_at, record_id
-ON CONFLICT (record_id, measured_at) DO NOTHING;
+ORDER BY measured_at, series_id
+ON CONFLICT (series_id, measured_at) DO NOTHING;
 
--- Готовые условные результаты внешней обработки демонстрируют хранение версий.
+-- Учебные оценки из условных отчётов. В части отчётов указано только давление.
+-- Для повторной загрузки каждый учебный результат получает стабильный UUID.
 INSERT INTO well_measurements.interpretation
-    (record_id, version_no, window_started_at, window_ended_at, method_name,
+    (interpretation_id, series_id, window_started_at, window_ended_at,
      interpreted_at, reservoir_pressure_mpa, permeability_md, skin_factor)
-SELECT r.record_id, v.version_no, d.shut_in_at + v.start_delay, d.shut_in_at + INTERVAL '4 hours',
-       v.method_name, d.shut_in_at + INTERVAL '1 day' + v.version_no * INTERVAL '1 hour',
-       d.reference_pressure + v.pressure_shift, 18 + d.well_no * 0.9 + v.version_no, 0.25 + (d.test_no % 11) * 0.2
+SELECT md5(d.test_code || '/' || d.series_code || '/interpretation/' || calc.demo_order)::uuid,
+       r.series_id, d.shut_in_at + calc.start_delay, d.shut_in_at + INTERVAL '4 hours',
+       d.shut_in_at + INTERVAL '1 day' + calc.demo_order * INTERVAL '1 hour',
+       d.reference_pressure + calc.pressure_shift,
+       CASE WHEN d.test_no % 5 <> 0 THEN 18 + d.well_no * 0.9 + calc.demo_order END,
+       CASE WHEN d.test_no % 5 <> 0 THEN -0.5 + (d.test_no % 11) * 0.25 END
 FROM demo_record AS d
-JOIN well_measurements.pressure_record AS r USING (test_id, record_code)
+JOIN well_measurements.pressure_series AS r USING (test_id, series_code)
 CROSS JOIN (
-    VALUES (1, INTERVAL '12 min', 'Учебный импорт отчёта, версия 1', 0.00),
-           (2, INTERVAL '20 min', 'Учебный импорт отчёта, уточнённое окно', -0.08)
-) AS v(version_no, start_delay, method_name, pressure_shift)
-WHERE d.record_code = 'MAIN-01' AND (v.version_no = 1 OR d.test_no % 17 = 0)
-ON CONFLICT (record_id, version_no) DO NOTHING;
+    VALUES (1, INTERVAL '12 min', 0.00),
+           (2, INTERVAL '20 min', -0.08)
+) AS calc(demo_order, start_delay, pressure_shift)
+WHERE d.series_code = 'MAIN-01' AND (calc.demo_order = 1 OR d.test_no % 17 = 0)
+ON CONFLICT (interpretation_id) DO NOTHING;
 
 COMMIT;
 
 ANALYZE well_measurements.pressure_reading;
-ANALYZE well_measurements.pressure_record;
+ANALYZE well_measurements.pressure_series;
 ANALYZE well_measurements.well_test;
